@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=ClearTranslate Desktop
+Comment=Translate English to Vietnamese
+Comment[vi]=Dịch tiếng Anh sang tiếng Việt
+Exec=/usr/bin/cleartranslate
+Icon=accessories-dictionary
+Terminal=false
+Categories=Office;Dictionary;
+Keywords=Translate;Translation;Vietnamese;
+Actions=TranslateClipboard;
+
+[Desktop Action TranslateClipboard]
+Name=Translate copied text
+Name[vi]=Dịch nội dung đã sao chép
+Exec=/usr/bin/cleartranslate --clipboard

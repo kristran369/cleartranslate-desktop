@@ -32,3 +32,15 @@ You can remove these bindings with `cleartranslate-shortcuts remove`.
 ## Privacy
 
 ClearTranslate sends text you choose to translate to Google Translate. Translation requires an internet connection.
+
+## Build from source
+
+On Linux Mint or Ubuntu, use the standard `dpkg-deb` and coreutils commands. From the repository root, run:
+
+```sh
+./build-deb.sh
+```
+
+The package is written to `dist/cleartranslate-desktop_1.0.0_all.deb`.
+
+The Python application and Xfce helper are in `src/`. The Debian package metadata and application launcher are in `packaging/`. To launch the GTK window directly from source, install `python3-gi` and `gir1.2-gtk-3.0` from your distro and run `/usr/bin/python3 src/cleartranslate.py`.
