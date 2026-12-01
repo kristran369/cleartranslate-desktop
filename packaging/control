@@ -1,5 +1,5 @@
 Package: cleartranslate-desktop
-Version: 1.1.0
+Version: 1.3.0
 Section: utils
 Priority: optional
 Architecture: all
@@ -8,5 +8,5 @@ Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-3.0, ca-certificates
 Suggests: xfconf
 Description: multilingual translation for the Linux desktop
  ClearTranslate translates typed text, the X11 primary selection, or copied
- text using Google Translate. It includes a GTK launcher and an optional
- per-user Xfce keyboard shortcut configuration command.
+ text using Google Translate or a local LibreTranslate service. It includes a
+ GTK launcher, an offline setup helper, and optional Xfce shortcuts.

@@ -17,6 +17,7 @@ chmod 0755 "$stage"
 install -m 0644 "$source_dir/packaging/control" "$stage/DEBIAN/control"
 install -m 0755 "$source_dir/src/cleartranslate.py" "$stage/usr/bin/cleartranslate"
 install -m 0755 "$source_dir/src/cleartranslate-shortcuts.py" "$stage/usr/bin/cleartranslate-shortcuts"
+install -m 0755 "$source_dir/src/cleartranslate-offline-setup.sh" "$stage/usr/bin/cleartranslate-offline-setup"
 install -m 0644 "$source_dir/packaging/io.cleartranslate.LinuxDesktop.desktop" "$stage/usr/share/applications/"
 install -m 0644 "$source_dir/packaging/README" "$stage/usr/share/doc/cleartranslate-desktop/README"
 

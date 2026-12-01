@@ -10,5 +10,7 @@ your clipboard. The setup can migrate shortcuts pointing to the previous
 standalone ClearTranslate installation and preserves other applications'
 bindings. Run cleartranslate-shortcuts remove to remove these shortcuts.
 
-ClearTranslate sends the text you request to translate to Google Translate.
-Internet access is required.
+Google Translate sends the text you request to translate to Google and requires
+internet access. For offline translation, install uv, run
+cleartranslate-offline-setup once while online, and select LibreTranslate.
+Pass --all to install every available language model.

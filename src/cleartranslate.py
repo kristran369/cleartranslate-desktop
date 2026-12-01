@@ -2,9 +2,11 @@
 """Translate text between languages from the Linux desktop."""
 
 import argparse
+from http.client import HTTPConnection, HTTPException
 import json
 import os
 from pathlib import Path
+import re
 import sys
 from tempfile import NamedTemporaryFile
 import threading
@@ -73,7 +75,51 @@ LANGUAGES = {
 SOURCE_LANGUAGES = {"auto": "Tự nhận diện", **LANGUAGES}
 DEFAULT_SOURCE = "auto"
 DEFAULT_TARGET = "vi"
-PRIVACY_NOTICE = "Văn bản cần dịch được gửi tới Google Translate."
+LOCAL_PORT = 17652
+ENGINES = {"libre": "LibreTranslate (ngoại tuyến)", "google": "Google Translate"}
+NOTICES = {
+    "libre": "LibreTranslate xử lý văn bản trên máy này.",
+    "google": "Văn bản cần dịch được gửi tới Google Translate.",
+}
+LOCAL_BASE = {code: (LANGUAGES[code], {"en", "vi"}) for code in ("en", "vi")}
+LOCAL_LABELS = {
+    "zh-Hans": LANGUAGES["zh-CN"], "zh-Hant": LANGUAGES["zh-TW"],
+    "pt-BR": "Tiếng Bồ Đào Nha (Brazil)",
+    "nb": LANGUAGES["no"],
+}
+
+
+def valid_code(code):
+    return isinstance(code, str) and re.fullmatch(r"[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?", code) is not None
+
+
+def local_catalog():
+    try:
+        data = local_json("GET", "/languages", timeout=1)
+    except RuntimeError:
+        return LOCAL_BASE
+    catalog = {}
+    for entry in data if isinstance(data, list) else ():
+        if not isinstance(entry, dict) or not valid_code(entry.get("code")):
+            continue
+        code = entry["code"]
+        name, targets = entry.get("name"), entry.get("targets")
+        if not isinstance(name, str) or not isinstance(targets, list):
+            continue
+        label = LOCAL_LABELS.get(code, LANGUAGES.get(code, name))
+        catalog[code] = (label, {target for target in targets if valid_code(target)})
+    return catalog or LOCAL_BASE
+
+
+def language_options(engine, catalog=None, source="auto"):
+    if engine == "google":
+        return SOURCE_LANGUAGES, LANGUAGES
+    catalog = catalog or LOCAL_BASE
+    codes = sorted(catalog, key=lambda code: (code not in ("vi", "en"), catalog[code][0].casefold()))
+    names = {code: catalog[code][0] for code in codes}
+    sources = {"auto": SOURCE_LANGUAGES["auto"], **names}
+    reachable = catalog[source][1] if source in catalog else names
+    return sources, {code: name for code, name in names.items() if code in reachable} or names
 
 
 def settings_path():
@@ -81,29 +127,38 @@ def settings_path():
     return config_home / "cleartranslate-desktop" / "languages.json"
 
 
-def load_languages():
+def load_settings():
     try:
         settings = json.loads(settings_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         settings = {}
     if not isinstance(settings, dict):
         settings = {}
-    source = settings.get("source")
-    target = settings.get("target")
-    return (
-        source if isinstance(source, str) and source in SOURCE_LANGUAGES else DEFAULT_SOURCE,
-        target if isinstance(target, str) and target in LANGUAGES else DEFAULT_TARGET,
-    )
+    valid = {}
+    for key, options, default in (
+        ("engine", ENGINES, "google"),
+        ("source", SOURCE_LANGUAGES, DEFAULT_SOURCE),
+        ("target", LANGUAGES, DEFAULT_TARGET),
+    ):
+        value = settings.get(key)
+        valid[key] = value if isinstance(value, str) and value in options else default
+    local_source = settings.get("local_source")
+    local_target = settings.get("local_target")
+    valid["local_source"] = local_source if local_source == "auto" or valid_code(local_source) else "en"
+    valid["local_target"] = local_target if valid_code(local_target) else DEFAULT_TARGET
+    return valid
 
 
-def save_languages(source, target):
+def save_settings(changes):
     path = settings_path()
     path.parent.mkdir(parents=True, exist_ok=True)
+    settings = load_settings()
+    settings.update(changes)
     file = NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False)
     temporary = Path(file.name)
     try:
         with file:
-            json.dump({"source": source, "target": target}, file)
+            json.dump(settings, file)
         temporary.replace(path)
     finally:
         temporary.unlink(missing_ok=True)
@@ -122,11 +177,13 @@ def chunks(text):
         yield text
 
 
-def translate(text, source, target):
+def translate(text, source, target, engine="google"):
     if len(text) > TEXT_LIMIT:
         raise ValueError("Đoạn văn dài quá 5.000 ký tự. Hãy dịch từng phần.")
-    if source == target:
+    if source == target or not text.strip():
         return text
+    if engine == "libre":
+        return translate_local(text, source, target)
     parts = []
     batches = []
     batch = []
@@ -175,7 +232,38 @@ def request_batch(items, source, target):
     return results
 
 
-def desktop(args, source_language, target_language):
+def translate_local(text, source, target):
+    data = local_json("POST", "/translate", {"q": text, "source": source, "target": target})
+    if not isinstance(data, dict) or not isinstance(data.get("translatedText"), str):
+        raise RuntimeError("LibreTranslate trả về dữ liệu không hợp lệ.")
+    return data["translatedText"]
+
+
+def local_json(method, path, body=None, timeout=60):
+    payload = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
+    connection = HTTPConnection("127.0.0.1", LOCAL_PORT, timeout=timeout)
+    try:
+        connection.request(method, path, body=payload,
+                           headers={"Content-Type": "application/json"})
+        response = connection.getresponse()
+        if response.status == 400 and method == "POST":
+            raise RuntimeError("LibreTranslate không dịch được cặp này. Hãy kiểm tra mô hình đã cài.")
+        if response.status != 200:
+            raise RuntimeError(f"LibreTranslate trả về lỗi {response.status}.")
+        return json.loads(response.read(1_000_000))
+    except (OSError, HTTPException):
+        raise RuntimeError("Không kết nối được LibreTranslate. Kiểm tra dịch vụ ngoại tuyến trên máy.") from None
+    except (ValueError, UnicodeError):
+        raise RuntimeError("LibreTranslate trả về dữ liệu không hợp lệ.") from None
+    finally:
+        connection.close()
+
+
+def language_keys(engine):
+    return ("local_source", "local_target") if engine == "libre" else ("source", "target")
+
+
+def desktop(args, engine, source_language, target_language, catalog=None):
     import gi
     gi.require_version("Gdk", "3.0")
     gi.require_version("Gtk", "3.0")
@@ -196,12 +284,17 @@ def desktop(args, source_language, target_language):
 
             outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
             self.add(outer)
-            self.source_language = self.add_language(outer, "Ngôn ngữ nguồn", SOURCE_LANGUAGES, source_language)
+            self.local_catalog = catalog
+            sources, _ = language_options(engine, self.local_catalog)
+            active_source = source_language if source_language in sources else "auto"
+            sources, targets = language_options(engine, self.local_catalog, active_source)
+            self.engine = self.add_chooser(outer, "Bộ dịch", ENGINES, engine)
+            self.source_language = self.add_chooser(outer, "Ngôn ngữ nguồn", sources, active_source)
             self.source = self.add_text(outer, editable=True, height=105)
             self.source.get_buffer().connect("changed", self.source_changed)
-            self.target_language = self.add_language(outer, "Dịch sang", LANGUAGES, target_language)
+            self.target_language = self.add_chooser(outer, "Dịch sang", targets, target_language)
             self.result = self.add_text(outer, editable=False, height=115)
-            self.status = Gtk.Label(label=PRIVACY_NOTICE, xalign=0)
+            self.status = Gtk.Label(label=NOTICES[engine], xalign=0)
             self.status.set_line_wrap(True)
             outer.pack_start(self.status, False, False, 2)
             buttons = Gtk.Box(spacing=8)
@@ -217,8 +310,9 @@ def desktop(args, source_language, target_language):
             self.go.get_style_context().add_class("suggested-action")
             self.go.connect("clicked", self.start)
             buttons.pack_end(self.go, False, False, 0)
-            self.source_language.connect("changed", self.language_changed)
-            self.target_language.connect("changed", self.language_changed)
+            self.source_handler = self.source_language.connect("changed", self.language_changed, 0)
+            self.target_handler = self.target_language.connect("changed", self.language_changed, 1)
+            self.engine.connect("changed", self.engine_changed)
 
         def open(self):
             if self.get_visible():
@@ -228,18 +322,25 @@ def desktop(args, source_language, target_language):
             self.present()
 
         @staticmethod
-        def add_language(parent, title, languages, selected):
+        def add_chooser(parent, title, options, selected):
             row = Gtk.Box(spacing=8)
             parent.pack_start(row, False, False, 0)
             label = Gtk.Label(label=title, xalign=0)
             row.pack_start(label, False, False, 0)
             chooser = Gtk.ComboBoxText()
-            for code, name in languages.items():
-                chooser.append(code, name)
-            chooser.set_active_id(selected)
+            TranslatorWindow.set_options(chooser, options, selected)
             label.set_mnemonic_widget(chooser)
             row.pack_end(chooser, False, False, 0)
             return chooser
+
+        @staticmethod
+        def set_options(chooser, options, selected):
+            chooser.remove_all()
+            for code, name in options.items():
+                chooser.append(code, name)
+            if not chooser.set_active_id(selected):
+                fallback = DEFAULT_TARGET if DEFAULT_TARGET in options else next(iter(options))
+                chooser.set_active_id(fallback)
 
         @staticmethod
         def add_text(parent, editable, height):
@@ -272,14 +373,44 @@ def desktop(args, source_language, target_language):
             self.result.get_buffer().set_text("")
             self.copy.set_sensitive(False)
             self.go.set_sensitive(True)
-            self.status.set_text(PRIVACY_NOTICE)
+            self.status.set_text(NOTICES[self.engine.get_active_id()])
 
-        def language_changed(self, *_):
+        def update_settings(self, changes):
             self.clear_result()
             try:
-                save_languages(self.source_language.get_active_id(), self.target_language.get_active_id())
+                save_settings(changes)
             except OSError:
-                self.status.set_text("Không lưu được lựa chọn ngôn ngữ.")
+                self.status.set_text("Không lưu được tùy chọn dịch.")
+
+        def language_changed(self, chooser, index):
+            engine = self.engine.get_active_id()
+            source_key, target_key = language_keys(engine)
+            code = chooser.get_active_id()
+            if index == 0 and engine == "libre":
+                selected_target = self.target_language.get_active_id()
+                self.configure_targets(engine, code, selected_target)
+                self.update_settings({source_key: code, target_key: self.target_language.get_active_id()})
+            else:
+                key = source_key if index == 0 else target_key
+                self.update_settings({key: code})
+
+        def configure_targets(self, engine, source, target):
+            _, targets = language_options(engine, self.local_catalog, source)
+            with self.target_language.handler_block(self.target_handler):
+                self.set_options(self.target_language, targets, target)
+
+        def engine_changed(self, chooser):
+            engine = chooser.get_active_id()
+            if engine == "libre":
+                self.local_catalog = local_catalog()
+            settings = load_settings()
+            source_key, target_key = language_keys(engine)
+            sources, _ = language_options(engine, self.local_catalog)
+            with self.source_language.handler_block(self.source_handler):
+                source = settings[source_key] if settings[source_key] in sources else "auto"
+                self.set_options(self.source_language, sources, source)
+            self.configure_targets(engine, self.source_language.get_active_id(), settings[target_key])
+            self.update_settings({"engine": engine})
 
         def get_clipboard(self, selection):
             self.clipboard_read += 1
@@ -320,16 +451,17 @@ def desktop(args, source_language, target_language):
             self.result.get_buffer().set_text("")
             source = self.source_language.get_active_id()
             target = self.target_language.get_active_id()
-            self.status.set_text("Đang dịch bằng Google Translate…")
+            engine = self.engine.get_active_id()
+            self.status.set_text(f"Đang dịch bằng {ENGINES[engine]}…")
 
             def run():
                 try:
-                    result = translate(text, source, target)
+                    result = translate(text, source, target, engine)
                 except (RuntimeError, ValueError) as error:
                     GLib.idle_add(self.finished, pending, "", str(error))
                 else:
                     message = ("Ngôn ngữ nguồn và đích giống nhau." if source == target
-                               else "Đã dịch · Google Translate")
+                               else f"Đã dịch · {ENGINES[engine]}")
                     GLib.idle_add(self.finished, pending, result, "", message)
 
             threading.Thread(target=run, daemon=True).start()
@@ -392,23 +524,32 @@ def main():
     source.add_argument("--selection", action="store_true", help="Translate the X11 primary selection")
     source.add_argument("--clipboard", action="store_true", help="Translate the clipboard")
     source.add_argument("--text", help="Translate the given text")
-    parser.add_argument("--source", choices=SOURCE_LANGUAGES, metavar="LANG",
+    parser.add_argument("--engine", choices=ENGINES, help="Override the saved translation engine")
+    parser.add_argument("--source", metavar="LANG",
                         help="Source language code or auto")
-    parser.add_argument("--target", choices=LANGUAGES, metavar="LANG",
+    parser.add_argument("--target", metavar="LANG",
                         help="Target language code, for example vi, en, or ja")
     parser.add_argument("--plain", action="store_true", help="Write translation to stdout with --text")
     parser.add_argument("--gui-test", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if (args.plain or args.gui_test) and not args.text:
         parser.error("--plain and --gui-test require --text")
-    saved_source, saved_target = load_languages()
-    source_language = args.source or saved_source
-    target_language = args.target or saved_target
+    settings = load_settings()
+    engine = args.engine or settings["engine"]
+    source_key, target_key = language_keys(engine)
+    source_language = args.source or settings[source_key]
+    target_language = args.target or settings[target_key]
+    catalog = local_catalog() if engine == "libre" else None
+    sources, targets = language_options(engine, catalog, source_language)
+    if args.source and source_language not in sources:
+        parser.error("Ngôn ngữ nguồn chưa có trong bộ dịch đã chọn.")
+    if args.target and target_language not in targets:
+        parser.error("Ngôn ngữ đích chưa có cho cặp dịch đã chọn.")
     try:
         if args.plain:
-            print(translate(args.text, source_language, target_language))
+            print(translate(args.text, source_language, target_language, engine))
         else:
-            return desktop(args, source_language, target_language)
+            return desktop(args, engine, source_language, target_language, catalog)
     except (RuntimeError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
