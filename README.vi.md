@@ -86,3 +86,15 @@ Khi chọn Google Translate, văn bản cần dịch được gửi đến Googl
 ## Tự đóng gói từ mã nguồn
 
 Chạy `./build-deb.sh` ở thư mục gốc của repo để tạo `dist/cleartranslate-desktop_1.3.0_all.deb`. Để mở giao diện từ mã nguồn, cài `python3-gi` và `gir1.2-gtk-3.0`, rồi chạy `/usr/bin/python3 src/cleartranslate.py`. Để thiết lập ngoại tuyến từ mã nguồn, chạy `sh src/cleartranslate-offline-setup.sh` và thêm `--all` nếu cần.
+
+## Chạy kiểm thử
+
+Chạy lệnh sau ở thư mục gốc của repo. Bộ kiểm thử chỉ dùng thư viện chuẩn của Python, không cần mạng, GTK hay dịch vụ LibreTranslate.
+
+```sh
+python3 -m unittest discover -s tests -v
+```
+
+## Giấy phép
+
+ClearTranslate Desktop phát hành theo [giấy phép MIT](LICENSE).
