@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=ClearTranslate Desktop
-Comment=Translate English to Vietnamese
-Comment[vi]=Dịch tiếng Anh sang tiếng Việt
+Comment=Translate text between languages
+Comment[vi]=Dịch văn bản đa ngôn ngữ
 Exec=/usr/bin/cleartranslate
 Icon=accessories-dictionary
 Terminal=false

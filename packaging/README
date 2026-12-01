@@ -1,6 +1,8 @@
 ClearTranslate Desktop
 
 Open ClearTranslate Desktop from the application menu or run cleartranslate.
+Choose a source and target language in the window. The defaults are automatic
+source detection and Vietnamese. Your choices also apply to the shortcuts.
 
 On Linux Mint Xfce, run cleartranslate-shortcuts enable from your desktop
 account. Ctrl+Alt+Y uses the X11 primary selection. Ctrl+Alt+Shift+Y uses
