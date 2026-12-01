@@ -86,3 +86,15 @@ Google Translate sends the selected text to Google and needs internet access. Li
 From the repository root, run `./build-deb.sh`. The package is written to `dist/cleartranslate-desktop_1.3.0_all.deb`. The build uses `dpkg-deb` and standard shell utilities.
 
 To run the GTK application directly, install the distro packages `python3-gi` and `gir1.2-gtk-3.0` and run `/usr/bin/python3 src/cleartranslate.py`. To set up the offline service from source, run `sh src/cleartranslate-offline-setup.sh` with optional `--all`.
+
+## Run the tests
+
+From the repository root, run the following command. The tests use only the Python standard library. They need no network, no GTK, and no LibreTranslate service.
+
+```sh
+python3 -m unittest discover -s tests -v
+```
+
+## License
+
+ClearTranslate Desktop is released under the [MIT License](LICENSE).

@@ -20,6 +20,7 @@ install -m 0755 "$source_dir/src/cleartranslate-shortcuts.py" "$stage/usr/bin/cl
 install -m 0755 "$source_dir/src/cleartranslate-offline-setup.sh" "$stage/usr/bin/cleartranslate-offline-setup"
 install -m 0644 "$source_dir/packaging/io.cleartranslate.LinuxDesktop.desktop" "$stage/usr/share/applications/"
 install -m 0644 "$source_dir/packaging/README" "$stage/usr/share/doc/cleartranslate-desktop/README"
+install -m 0644 "$source_dir/LICENSE" "$stage/usr/share/doc/cleartranslate-desktop/copyright"
 
 (
   cd -- "$stage"
